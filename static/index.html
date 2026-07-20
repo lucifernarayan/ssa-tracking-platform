@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SSA Tactical Tracking Platform</title>
+  
+  <!-- Inter & JetBrains Mono Fonts from Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  
+  <!-- CesiumJS Assets from CDN -->
+  <link href="https://cesium.com/downloads/cesiumjs/releases/1.108/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+  <script src="https://cesium.com/downloads/cesiumjs/releases/1.108/Build/Cesium/Cesium.js"></script>
+
+  <!-- Local Styles -->
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <!-- Secure Frontend Login Gateway -->
+  <div id="login-portal">
+    <div class="login-card">
+      <div class="login-header">
+        <i class="fa-solid fa-shield-halved login-logo"></i>
+        <h2>TACTICAL DEFENSE COMMAND</h2>
+        <p>SECURE OPERATOR ACCESS PORTAL</p>
+      </div>
+      <div class="login-form">
+        <div class="form-group">
+          <label for="operator-id"><i class="fa-solid fa-user-shield"></i> OPERATOR ID</label>
+          <input type="text" id="operator-id" placeholder="Enter Operator ID..." autocomplete="off">
+        </div>
+        <div class="form-group">
+          <label for="access-key"><i class="fa-solid fa-key"></i> ACCESS KEY</label>
+          <input type="password" id="access-key" placeholder="Enter Access Key..." autocomplete="off">
+        </div>
+        <div id="login-error-msg" class="login-error hidden">
+          <i class="fa-solid fa-triangle-exclamation"></i> INVALID CREDENTIALS
+        </div>
+        <button id="login-submit-btn" class="btn-primary-small login-btn">
+          <i class="fa-solid fa-right-to-bracket"></i> AUTHORIZE DESK LINK
+        </button>
+      </div>
+      <div class="login-footer">
+        <span>CLASSIFIED // DEFENSE SPACE OPERATIONS PLATFORM</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- High-Fidelity Tactical Loading Screen Overlay -->
+  <div id="loading-overlay">
+    <div class="loading-container">
+      <div class="loading-icon-wrapper">
+        <i class="fa-solid fa-circle-nodes loading-icon-spinner"></i>
+      </div>
+      <div id="loading-status" class="loading-status-text">VERIFYING BACKEND CORRIDOR...</div>
+      <div id="loading-percent" class="loading-percent-text">0%</div>
+      
+      <div class="loading-bar-wrapper">
+        <div id="loading-bar-fill"></div>
+      </div>
+      
+      <div id="loading-failover" class="hidden">
+        <p class="failover-error-text"><i class="fa-solid fa-circle-exclamation"></i> CONNECTION FAILURE - BACKEND OFFLINE</p>
+        <button id="retry-link-btn" class="btn-primary-small retry-btn">
+          <i class="fa-solid fa-rotate-right"></i> RETRY SYSTEM LINK
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="appContainer">
+    <!-- Sidebar Navigation (MOSIP Inspired Layout) -->
+    <aside id="sidebar">
+      <div class="sidebar-brand">
+        <i class="fa-solid fa-satellite-dish brand-icon"></i>
+        <div class="brand-text">
+          <span class="brand-title">SSA PLATFORM</span>
+          <span class="brand-subtitle">TRACKING & TELEMETRY</span>
+        </div>
+      </div>
+      
+      <nav class="sidebar-nav">
+        <button class="nav-btn active" data-view="map-view">
+          <i class="fa-solid fa-earth-americas"></i>
+          <span>Global Orbital Map</span>
+        </button>
+        <button class="nav-btn" data-view="intel-view">
+          <i class="fa-solid fa-tower-radar"></i>
+          <span>Global Intel Feed</span>
+        </button>
+        <button class="nav-btn" data-view="collision-view">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+          <span>Collision Warnings</span>
+        </button>
+        <button class="nav-btn" data-view="launch-view">
+          <i class="fa-solid fa-rocket"></i>
+          <span>Launch & Re-Entry</span>
+        </button>
+        <button class="nav-btn" data-view="anomalies-view">
+          <i class="fa-solid fa-microchip"></i>
+          <span>Behavioral Anomalies</span>
+        </button>
+      </nav>
+      
+      <div class="sidebar-footer">
+        <div class="user-badge">
+          <i class="fa-solid fa-shield-halved badge-icon text-success"></i>
+          <div class="user-details">
+            <span class="user-name">OPERATIONS DESK</span>
+            <span class="user-role">LEVEL 4 CLEARANCE</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main id="mainWorkspace">
+      <!-- Header / System Telemetry Counters -->
+      <header id="topHeader">
+        <div class="header-title-block">
+          <h1 id="viewTitle">Global Orbital Map</h1>
+          <p id="viewSubtitle" class="text-secondary">Instantaneous 3D SGP4 Satellites Telemetry Propagation</p>
+        </div>
+        
+        <div class="telemetry-bar">
+          <div class="tel-metric">
+            <span class="metric-label">TRACKED TARGETS</span>
+            <span id="metricTracked" class="metric-val">0</span>
+          </div>
+          <div class="tel-metric">
+            <span class="metric-label">SYSTEM STATUS</span>
+            <span class="metric-val text-warning font-bold">OPERATIONAL</span>
+          </div>
+          <div class="tel-metric">
+            <span class="metric-label">INTEGRITY</span>
+            <span class="metric-val text-success">100% ONLINE</span>
+          </div>
+          <button id="syncButton" class="action-btn">
+            <i class="fa-solid fa-rotate"></i>
+            <span>SYNC DATA</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- View Containers -->
+      <div id="viewsContent">
+        
+        <!-- View 1: Cesium Globe View -->
+        <section id="map-view" class="view-panel active">
+          <!-- Globe container wrapper -->
+          <div class="map-container-wrapper">
+            <div id="cesiumContainer"></div>
+            
+            <!-- On-Screen Navigation Controls -->
+            <div id="map-controls">
+              <button id="ctrl-zoom-in" class="ctrl-btn" title="Zoom In"><i class="fa-solid fa-plus"></i></button>
+              <button id="ctrl-zoom-out" class="ctrl-btn" title="Zoom Out"><i class="fa-solid fa-minus"></i></button>
+              <button id="ctrl-home" class="ctrl-btn" title="Default View"><i class="fa-solid fa-house"></i></button>
+            </div>
+            
+            <!-- Advanced Search Overlay Panel -->
+            <div id="searchOverlayPanel" class="search-overlay">
+              <div class="search-input-wrapper">
+                <i class="fa-solid fa-magnifying-glass search-icon"></i>
+                <input type="text" id="satelliteSearchInput" placeholder="Search by name or catalog ID..." autocomplete="off">
+                <button id="clearSearchBtn" class="clear-search hidden"><i class="fa-solid fa-xmark"></i></button>
+              </div>
+              <div id="searchResultsDropdown" class="search-results-dropdown hidden">
+                <!-- Results injected dynamically via JS -->
+              </div>
+            </div>
+
+            <!-- Tactical Overlay / Selected Satellite Info Box -->
+            <div id="satelliteInfoPanel" class="tactical-overlay hidden">
+              <div class="overlay-header">
+                <span class="overlay-title">SATELLITE TELEMETRY</span>
+                <button id="closeInfoBtn" class="close-overlay"><i class="fa-solid fa-xmark"></i></button>
+              </div>
+              <div class="overlay-body">
+                <h3 id="satName" class="sat-title">ISS (ZARYA)</h3>
+                <div class="info-row">
+                  <span class="info-label">NORAD ID</span>
+                  <span id="satNoradId" class="info-val font-mono">25544</span>
+                </div>
+                <div class="info-row">
+                  <span class="info-label">ORBIT CLASS</span>
+                  <span id="satOrbitClass" class="info-val badge-class">LEO</span>
+                </div>
+                <div class="info-row">
+                  <span class="info-label">DATA SOURCE</span>
+                  <span id="satSource" class="info-val text-highlight font-mono">CelesTrak</span>
+                </div>
+                <div class="info-row">
+                  <span class="info-label">X POSITION (m)</span>
+                  <span id="satPosX" class="info-val font-mono">0.00</span>
+                </div>
+                <div class="info-row">
+                  <span class="info-label">Y POSITION (m)</span>
+                  <span id="satPosY" class="info-val font-mono">0.00</span>
+                </div>
+                <div class="info-row">
+                  <span class="info-label">Z POSITION (m)</span>
+                  <span id="satPosZ" class="info-val font-mono">0.00</span>
+                </div>
+                <div class="info-row">
+                  <span class="info-label">VELOCITY (m/s)</span>
+                  <span id="satVelocity" class="info-val font-mono">0.00</span>
+                </div>
+                <div class="info-row">
+                  <span class="info-label">COUNTRY / ORIGIN</span>
+                  <span id="satCountry" class="info-val font-mono">UNKNOWN</span>
+                </div>
+                <div class="info-row">
+                  <span class="info-label">OPERATOR AGENCY</span>
+                  <span id="satOperator" class="info-val font-mono">UNKNOWN</span>
+                </div>
+                <div class="info-row">
+                  <span class="info-label">LAUNCH YEAR</span>
+                  <span id="satLaunchYear" class="info-val font-mono">UNKNOWN</span>
+                </div>
+                <div class="info-row">
+                  <span class="info-label">APOGEE ALTITUDE</span>
+                  <span id="satApogee" class="info-val font-mono">0.00 km</span>
+                </div>
+                <div class="info-row">
+                  <span class="info-label">PERIGEE ALTITUDE</span>
+                  <span id="satPerigee" class="info-val font-mono">0.00 km</span>
+                </div>
+                <div class="info-row">
+                  <span class="info-label">ECCENTRICITY</span>
+                  <span id="satEccentricity" class="info-val font-mono">0.0000</span>
+                </div>
+                <div class="info-row">
+                  <span class="info-label">INCLINATION</span>
+                  <span id="satInclination" class="info-val font-mono">0.00°</span>
+                </div>
+                <button id="trackCamBtn" class="btn-primary-small mt-3">
+                  <i class="fa-solid fa-crosshairs"></i> PIN CAMERA TO TARGET
+                </button>
+              </div>
+            </div>
+
+            <!-- Color Code Map Legend -->
+            <div class="map-legend">
+              <h4>ORBIT CLASSIFICATIONS</h4>
+              <div class="legend-row">
+                <span class="legend-dot bg-leo"></span>
+                <span>LEO (&gt;11.25 MM, e &lt;0.25)</span>
+              </div>
+              <div class="legend-row">
+                <span class="legend-dot bg-meo"></span>
+                <span>MEO (Medium Earth Orbit)</span>
+              </div>
+              <div class="legend-row">
+                <span class="legend-dot bg-geo"></span>
+                <span>GEO (1.00 MM, e &lt;0.1)</span>
+              </div>
+              <div class="legend-row">
+                <span class="legend-dot bg-heo"></span>
+                <span>HEO (Eccentricity &ge;0.25)</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- View 2: Global Intel Feed -->
+        <section id="intel-view" class="view-panel">
+          <div class="intel-terminal-grid">
+            
+            <!-- Panel A: Global Rocket Launch Windows -->
+            <div class="terminal-card glass-panel">
+              <div class="terminal-card-header">
+                <i class="fa-solid fa-rocket text-highlight"></i>
+                <h2>GLOBAL LAUNCH WINDOWS</h2>
+              </div>
+              <div class="terminal-card-body">
+                <div class="intel-news-item">
+                  <div class="intel-news-meta">
+                    <span class="text-warning font-bold"><i class="fa-solid fa-clock"></i> T-MINUS 01:14:52</span>
+                    <span class="badge bg-warning-opaque text-warning">GO</span>
+                  </div>
+                  <h3>Falcon 9 Block 5 • Starlink 10-1</h3>
+                  <div class="metric-row-grid">
+                    <div><strong>PAD:</strong> SLC-40, Cape Canaveral</div>
+                    <div><strong>VEHICLE:</strong> Falcon 9 (SpaceX)</div>
+                    <div><strong>TRAJECTORY:</strong> 53.0° LEO Plane</div>
+                    <div><strong>DEPLOYMENT:</strong> LEO-53 Target Plane</div>
+                  </div>
+                  <p class="mt-2 text-secondary">All telemetry loops green. Launch vehicle fueled. Ascent corridor calculations synchronized with live tracking models.</p>
+                </div>
+                
+                <div class="intel-news-item mt-3">
+                  <div class="intel-news-meta">
+                    <span class="text-secondary"><i class="fa-solid fa-calendar"></i> T-PLUS 14h 28m</span>
+                    <span class="badge bg-success-opaque text-success">SUCCESS</span>
+                  </div>
+                  <h3>Ariane 6 • Galileo-28</h3>
+                  <div class="metric-row-grid">
+                    <div><strong>PAD:</strong> ELA-4, Kourou, French Guiana</div>
+                    <div><strong>VEHICLE:</strong> Ariane 6 (ESA)</div>
+                    <div><strong>TRAJECTORY:</strong> Medium Earth Orbit Plane</div>
+                    <div><strong>DEPLOYMENT:</strong> MEO Nominals</div>
+                  </div>
+                  <p class="mt-2 text-secondary">Injection successful. Spacecraft has achieved final MEO positioning and initiated payload handshakes.</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Panel B: New Object Identification & Asset Matrix -->
+            <div class="terminal-card glass-panel">
+              <div class="terminal-card-header">
+                <i class="fa-solid fa-satellite text-highlight"></i>
+                <h2>NEW OBJECT IDENTIFICATION</h2>
+              </div>
+              <div class="terminal-card-body">
+                <div class="intel-news-item border-highlight">
+                  <div class="intel-news-meta">
+                    <span class="text-highlight font-mono font-bold">NORAD ID: 58712</span>
+                    <span class="badge bg-success-opaque text-highlight">NEW</span>
+                  </div>
+                  <h3>USA-342 (CLASSIFIED)</h3>
+                  <div class="metric-row-grid">
+                    <div><strong>CLASS:</strong> GEO Tracking</div>
+                    <div><strong>SOURCE:</strong> ISON priority scrapers</div>
+                    <div><strong>INCLINATION:</strong> 0.05° (Equatorial)</div>
+                    <div><strong>STATUS:</strong> Active Telemetry</div>
+                  </div>
+                  <p class="mt-2 text-secondary">Operational payload profile active. Detected sudden plane change maneuver shortly after launch. High anomaly rating assigned.</p>
+                  <button class="btn-primary-small mt-2 track-asset-btn" data-id="99001">
+                    <i class="fa-solid fa-crosshairs"></i> PIN CAMERA TO ASSET
+                  </button>
+                </div>
+
+                <div class="intel-news-item mt-3">
+                  <div class="intel-news-meta">
+                    <span class="text-secondary font-mono">NORAD ID: 25544</span>
+                    <span class="badge bg-success-opaque text-success">VERIFIED</span>
+                  </div>
+                  <h3>ISS (ZARYA)</h3>
+                  <div class="metric-row-grid">
+                    <div><strong>CLASS:</strong> Space Station</div>
+                    <div><strong>SOURCE:</strong> CelesTrak active feeds</div>
+                    <div><strong>INCLINATION:</strong> 51.64° (LEO)</div>
+                    <div><strong>STATUS:</strong> Constant telemetry</div>
+                  </div>
+                  <p class="mt-2 text-secondary">Standard spatial coordinate feeds verified. Trajectory matches 15.498 mean motion models.</p>
+                  <button class="btn-primary-small mt-2 track-asset-btn" data-id="25544">
+                    <i class="fa-solid fa-crosshairs"></i> PIN CAMERA TO ASSET
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Panel C: Re-Entry & Space Debris Impact Alerts -->
+            <div class="terminal-card glass-panel">
+              <div class="terminal-card-header">
+                <i class="fa-solid fa-triangle-exclamation text-danger"></i>
+                <h2>RE-ENTRY & DEBRIS ALERTS</h2>
+              </div>
+              <div class="terminal-card-body">
+                <div class="intel-news-item border-danger">
+                  <div class="intel-news-meta">
+                    <span class="text-danger font-mono font-bold">NORAD ID: 99002</span>
+                    <span class="badge bg-danger-opaque text-danger">CRITICAL</span>
+                  </div>
+                  <h3>TIANGONG-2 (DEBRIS)</h3>
+                  <div class="metric-row-grid">
+                    <div><strong>ALTITUDE:</strong> 142.5 km (Decaying)</div>
+                    <div><strong>DECAY RATE:</strong> -2.4 km/day</div>
+                    <div><strong>EST. WINDOW:</strong> 14 hours</div>
+                    <div><strong>ZONE:</strong> 14.2°S, 120.4°W</div>
+                  </div>
+                  <p class="mt-2 text-secondary">Highly unstable orbital decay coordinates. Debris tracking active. Projected impact corridor crosses the South Pacific Ocean.</p>
+                  <button class="btn-primary-small mt-2 track-asset-btn" data-id="99002">
+                    <i class="fa-solid fa-crosshairs"></i> PIN CAMERA TO DEBRIS
+                  </button>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </section>
+
+        <!-- View 2: Collision & Conjunction Alerts -->
+        <section id="collision-view" class="view-panel">
+          <div class="panel-card">
+            <div class="card-header">
+              <h2>Active Orbital Crossing & Conjunction Alarms</h2>
+              <p class="text-secondary">Proximity alerts mapped within orbital intersection windows in the next 24 hours. Rows flash when safety margins drop below 5 kilometers.</p>
+            </div>
+            <div class="table-container">
+              <table id="conjunctionsTable">
+                <thead>
+                  <tr>
+                    <th>STATUS</th>
+                    <th>TARGET 1</th>
+                    <th>TARGET 2</th>
+                    <th>COLLISION PROBABILITY</th>
+                    <th>MISS DISTANCE</th>
+                    <th>CLOSING VELOCITY</th>
+                    <th>EXPECTED INTERSECTION (UTC)</th>
+                  </tr>
+                </thead>
+                <tbody id="conjunctionsBody">
+                  <!-- JS Injection -->
+                  <tr>
+                    <td colspan="7" class="text-center py-4">Querying database for orbital junctions...</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- View 3: Launch & Re-Entry Monitor -->
+        <section id="launch-view" class="view-panel">
+          <div class="grid-2col">
+            <!-- Active Launch Tracker -->
+            <div class="panel-card active-launch-card">
+              <div class="card-header">
+                <h2>Active Launch Tracker (ARES-V Mission)</h2>
+                <p class="text-secondary font-small">Real-time rocket ascent trajectory mapped against spatial debris corridors.</p>
+              </div>
+              <div class="launch-telemetry-grid">
+                <div class="telemetry-block">
+                  <span class="block-label">FLIGHT STAGE</span>
+                  <span id="launchStage" class="block-val text-highlight">STAGE 2 IGNITION</span>
+                </div>
+                <div class="telemetry-block">
+                  <span class="block-label">ALTITUDE</span>
+                  <span id="launchAltitude" class="block-val font-mono">184.2 km</span>
+                </div>
+                <div class="telemetry-block">
+                  <span class="block-label">VELOCITY</span>
+                  <span id="launchSpeed" class="block-val font-mono">6,840 m/s</span>
+                </div>
+                <div class="telemetry-block">
+                  <span class="block-label">DEBRIS PROXIMITY</span>
+                  <span id="launchDebrisDist" class="block-val text-success">SAFE (&gt;120 km)</span>
+                </div>
+              </div>
+              <div class="ascent-progress-bar-wrapper">
+                <div class="ascent-label">Ascent Progress: <span id="ascentPercent">45%</span></div>
+                <div class="ascent-track">
+                  <div id="ascentProgressFill" class="ascent-fill" style="width: 45%;"></div>
+                </div>
+              </div>
+              <div class="proximity-log">
+                <h5>Ascent Corridor Intersection Warnings</h5>
+                <ul id="ascentWarningList">
+                  <li><span class="text-secondary font-mono">[T+120s]</span> Passed through cataloged debris plane #129 - No collisions.</li>
+                  <li><span class="text-secondary font-mono">[T+240s]</span> Debris cluster COSMOS 1408 crossing predicted. Safety margin: 189.5 km.</li>
+                  <li class="flashing-warning text-warning"><span class="font-mono">[T+310s]</span> Warning: LEO debris stream intersection window opening.</li>
+                </ul>
+              </div>
+            </div>
+
+            <!-- Upstream & Re-entry Predictor -->
+            <div class="flex-column-gap">
+              <!-- Re-Entry Prediction Module -->
+              <div class="panel-card">
+                <div class="card-header">
+                  <h2>Atmospheric Decay & Re-Entry Predictor</h2>
+                  <p class="text-secondary font-small">Specialized tracking of altitude decay rate and predicted geographic termination windows.</p>
+                </div>
+                <div class="decay-list">
+                  <div class="decay-item border-danger">
+                    <div class="decay-header">
+                      <span class="sat-name font-mono">TIANGONG-2 (DEBRIS)</span>
+                      <span class="decay-status bg-danger-opaque">CRITICAL DECAY</span>
+                    </div>
+                    <div class="decay-details">
+                      <div class="decay-metric">
+                        <span>ALTITUDE</span>
+                        <span class="font-mono">142.5 km</span>
+                      </div>
+                      <div class="decay-metric">
+                        <span>DECAY RATE</span>
+                        <span class="font-mono text-danger">-2.4 km/day</span>
+                      </div>
+                      <div class="decay-metric">
+                        <span>IMPACT ZONE</span>
+                        <span class="font-mono font-bold">14.2°S, 120.4°W</span>
+                      </div>
+                    </div>
+                    <button class="btn-primary-small mt-2 track-asset-btn" data-id="99002">
+                      <i class="fa-solid fa-crosshairs"></i> TRACK DECAY PATH
+                    </button>
+                  </div>
+                  <div class="decay-item border-warning">
+                    <div class="decay-header">
+                      <span class="sat-name font-mono">ISS (ZARYA)</span>
+                      <span class="decay-status bg-warning-opaque">WARNING DECAY</span>
+                    </div>
+                    <div class="decay-details">
+                      <div class="decay-metric">
+                        <span>ALTITUDE</span>
+                        <span class="font-mono">189.2 km</span>
+                      </div>
+                      <div class="decay-metric">
+                        <span>DECAY RATE</span>
+                        <span class="font-mono text-warning">-1.1 km/day</span>
+                      </div>
+                      <div class="decay-metric">
+                        <span>IMPACT ZONE</span>
+                        <span class="font-mono font-bold">52.3°N, 14.5°E</span>
+                      </div>
+                    </div>
+                    <button class="btn-primary-small mt-2 track-asset-btn" data-id="25544">
+                      <i class="fa-solid fa-crosshairs"></i> TRACK DECAY PATH
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Upcoming launch planes -->
+              <div class="panel-card">
+                <div class="card-header">
+                  <h2>Target Deployment Plane Isolation</h2>
+                  <p class="text-secondary font-small">Isolate target orbit planes relative to active deployment zones.</p>
+                </div>
+                <div class="deployment-plane-selector mt-2">
+                  <button id="isolateLEO53Btn" class="btn-primary-small">
+                    <i class="fa-solid fa-circle-nodes"></i> ISOLATE LAUNCH PLANE (LEO-53)
+                  </button>
+                  <button id="resetIsolationBtn" class="btn-primary-small mt-2 hidden">
+                    <i class="fa-solid fa-rotate-left"></i> SHOW ALL TRACKS
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- View 4: Behavioral Anomalies -->
+        <section id="anomalies-view" class="view-panel">
+          <div class="panel-card">
+            <div class="card-header">
+              <h2>Dynamic Satellite Anomaly Alerts</h2>
+              <p class="text-secondary font-small">Anomalous maneuvers flagged by comparing real-time SGP4 propagation shifts against historical Keplerian models.</p>
+            </div>
+            <div class="anomaly-cards-grid" id="anomalyGrid">
+              
+              <!-- Anomaly Card 1: New Target -->
+              <div class="anomaly-card border-danger">
+                <div class="card-badge bg-danger-opaque">NEW UNCATALOGED TARGET</div>
+                <h3>UNKNOWN TARGET #99812</h3>
+                <p>New space asset detected in GEO orbit path. No matching NORAD catalog elements in CelesTrak. Initial tracking indicates ISON source feed.</p>
+                <button class="btn-primary-small mt-2 track-asset-btn" data-id="99001">
+                  <i class="fa-solid fa-crosshairs"></i> TRACK TARGET
+                </button>
+                <div class="anomaly-meta">
+                  <span class="font-mono text-highlight">Source: ISON Scraper</span>
+                  <span class="font-mono">Alert: 4 mins ago</span>
+                </div>
+              </div>
+
+              <!-- Anomaly Card 2: Orbit shift -->
+              <div class="anomaly-card border-warning">
+                <div class="card-badge bg-warning-opaque">INCLINATION MANEUVER</div>
+                <h3>GOES 16</h3>
+                <p>NORAD ID: 41866. Plane inclination shift of 0.012° detected. Coordinates modified by ISON priority overwrite log.</p>
+                <button class="btn-primary-small mt-2 track-asset-btn" data-id="41866">
+                  <i class="fa-solid fa-crosshairs"></i> TRACK MANEUVER
+                </button>
+                <div class="anomaly-meta">
+                  <span class="font-mono text-highlight">Source: ISON Overwrite</span>
+                  <span class="font-mono">Alert: 12 mins ago</span>
+                </div>
+              </div>
+
+              <!-- Anomaly Card 3: Altitude alterations -->
+              <div class="anomaly-card border-warning">
+                <div class="card-badge bg-warning-opaque">ALTITUDE LOSS</div>
+                <h3>TIANGONG-2 (DEBRIS)</h3>
+                <p>NORAD ID: 99002. High drag altitudinal loss of 12.4 km registered within past measurement cycle. Standard decay model active.</p>
+                <button class="btn-primary-small mt-2 track-asset-btn" data-id="99002">
+                  <i class="fa-solid fa-crosshairs"></i> TRACK DESCENT
+                </button>
+                <div class="anomaly-meta">
+                  <span class="font-mono text-highlight">Source: CelesTrak Sync</span>
+                  <span class="font-mono">State: Active Decay</span>
+                </div>
+              </div>
+
+              <!-- Anomaly Card 4: Standard nominal state -->
+              <div class="anomaly-card border-success">
+                <div class="card-badge bg-success-opaque">NOMINAL STATE</div>
+                <h3>ISON-GEO-1</h3>
+                <p>NORAD ID: 99001. Standard geostationary orbit elements verified. Mean Motion stable at 1.0027 revs/day.</p>
+                <button class="btn-primary-small mt-2 track-asset-btn" data-id="99001">
+                  <i class="fa-solid fa-crosshairs"></i> TRACK ORBIT
+                </button>
+                <div class="anomaly-meta">
+                  <span class="font-mono text-highlight">Source: ISON Ingestion</span>
+                  <span class="font-mono">State: Constant Track</span>
+                </div>
+              </div>
+
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+  </div>
+
+  <!-- Notification Toast -->
+  <div id="toastNotification" class="toast hidden">
+    <i class="fa-solid fa-circle-check toast-icon"></i>
+    <span id="toastMsg">Sync operation initiated.</span>
+  </div>
+
+  <!-- JS Logic -->
+  <script src="/app.js"></script>
+</body>
+</html>

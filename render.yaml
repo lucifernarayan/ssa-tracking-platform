@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: ssa-backend
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: DATABASE_URL
+        value: sqlite+aiosqlite:///./ssa.db
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: ssa-redis
+          property: connectionString
+
+  - type: redis
+    name: ssa-redis
+    ipAllowList: []
