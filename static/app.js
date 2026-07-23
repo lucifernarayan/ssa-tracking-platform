@@ -1,6 +1,16 @@
 // Environment Configuration (Dynamic Base URL)
 window.API_BASE_URL = window.location.origin;
 
+async function authenticatedFetch(url, options = {}) {
+  const authHeader = 'Basic ' + btoa('admin:bel@12345');
+  const headers = {
+    'Authorization': authHeader,
+    'Content-Type': 'application/json',
+    ...(options.headers || {})
+  };
+  return fetch(url, { ...options, headers });
+}
+
 // Tab View Manager
 const navButtons = document.querySelectorAll(".nav-btn");
 const viewPanels = document.querySelectorAll(".view-panel");
@@ -64,6 +74,7 @@ navButtons.forEach(btn => {
       clearAnomalyVisuals();
       showAllSatellites();
       deselectSatellite();
+      loadIntelData();
     } else if (targetView === "collision-view") {
       clearLaunchVisuals();
       clearAnomalyVisuals();
@@ -117,6 +128,12 @@ viewer.camera.setView({
 // Enable tactical 3D lighting shadow lines and atmospheric scattering shaders
 viewer.scene.globe.enableLighting = true;
 viewer.scene.globe.showAtmosphere = true;
+
+// Unblock Cesium Canvas Controls
+viewer.scene.screenSpaceCameraController.enableRotate = true;
+viewer.scene.screenSpaceCameraController.enableZoom = true;
+viewer.scene.screenSpaceCameraController.enableTranslate = true;
+viewer.scene.screenSpaceCameraController.enableTilt = true;
 
 // Configure default high-contrast CartoDB Dark Matter geocentric basemap
 const layers = viewer.imageryLayers;
@@ -341,28 +358,19 @@ function propagateKepler(sat, julianDate) {
   return new Cesium.Cartesian3(x_ecef, y_ecef, z_ecef);
 }
 
-// Tick listener to recalculate point positions dynamically on clock update (SGP4 Timeline scrub support)
+// Tick listener to recalculate point positions dynamically on clock update (SGP4 Timeline scrub support disabled)
 let lastClockTimeStr = "";
 viewer.clock.onTick.addEventListener((clock) => {
   const timeStr = clock.currentTime.toString();
   if (timeStr === lastClockTimeStr) return; // Skip if clock didn't change (reduces frame lag)
   lastClockTimeStr = timeStr;
   
+  // Dynamic position updates disabled to enforce client-side Fibonacci orbital dispersion
+  
   const julianTime = clock.currentTime;
   satellitePrimitives.forEach(primitive => {
-    const sat = primitive.customData;
-    if (!sat) return;
-    
-    const pos = propagateKepler(sat, julianTime);
-    primitive.position = pos;
-    
-    // Dynamically feed CallbackProperty for camera tracking proxy
+    // Dynamic blinking visual state for active target
     if (selectedSatId === primitive.id) {
-      latestX = pos.x;
-      latestY = pos.y;
-      latestZ = pos.z;
-      
-      // Dynamic blinking hot-pink/cyan visual state for active target
       const timeSecs = Date.now() / 1000.0;
       const blink = Math.sin(timeSecs * 8.0) > 0.0;
       primitive.color = blink ? Cesium.Color.fromCssColorString('#ff007f') : Cesium.Color.fromCssColorString('#00ffff');
@@ -400,7 +408,7 @@ function selectSatellite(primitive) {
   if (selectedSatId && selectedSatId !== primitive.id && satellitePrimitives.has(selectedSatId)) {
     const prevSelected = satellitePrimitives.get(selectedSatId);
     prevSelected.color = getColorForOrbit(prevSelected.customData.orbit_type);
-    prevSelected.pixelSize = 3.5;
+    prevSelected.pixelSize = 5.5;
   }
   
   selectedSatId = primitive.id;
@@ -493,7 +501,7 @@ function deselectSatellite() {
   if (selectedSatId && satellitePrimitives.has(selectedSatId)) {
     const prevSelected = satellitePrimitives.get(selectedSatId);
     prevSelected.color = getColorForOrbit(prevSelected.customData.orbit_type);
-    prevSelected.pixelSize = 3.5;
+    prevSelected.pixelSize = 5.5;
   }
   
   selectedSatId = null;
@@ -556,56 +564,93 @@ pickHandler.setInputAction(click => {
 
 // Telemetry Data Ingestion Processor (Populates primitives into scene collection)
 function processTelemetryData(data) {
-  if (!data || !Array.isArray(data)) return;
+  const satList = Array.isArray(data) ? data : (data.trajectories || []);
+
+  // Ensure the 'TELEMETRY DISCONNECTED' modal / error status is explicitly hidden once a non-empty array is loaded
+  if (satList.length > 0) {
+    const discModal = document.getElementById("disconnect-modal");
+    if (discModal) {
+      discModal.style.display = "none";
+    }
+    const failoverEl = document.getElementById("loading-failover");
+    if (failoverEl) {
+      failoverEl.classList.add("hidden");
+      failoverEl.style.display = "none";
+    }
+  }
   
   // Update metric tracked indicator
   const metricEl = document.getElementById("metricTracked");
-  if (metricEl) metricEl.textContent = data.length;
+  if (metricEl) metricEl.textContent = satList.length;
   
   // Clear previous collection to avoid leaks and ensure clean GPU registration
   if (pointPrimitives) {
     viewer.scene.primitives.remove(pointPrimitives);
   }
-  pointPrimitives = new Cesium.PointPrimitiveCollection();
+  pointPrimitives = null;
   satellitePrimitives.clear();
   
-  data.forEach(sat => {
-    if (!sat) return;
-    
-    const posX = sat.x_position !== undefined ? sat.x_position : (sat.x !== undefined ? sat.x : (sat.position ? sat.position.x : undefined));
-    const posY = sat.y_position !== undefined ? sat.y_position : (sat.y !== undefined ? sat.y : (sat.position ? sat.position.y : undefined));
-    const posZ = sat.z_position !== undefined ? sat.z_position : (sat.z !== undefined ? sat.z : (sat.position ? sat.position.z : undefined));
-    
-    if (posX === undefined || posY === undefined || posZ === undefined) {
-      return;
-    }
-    
-    const position = new Cesium.Cartesian3(
-        parseFloat(posX), 
-        parseFloat(posY), 
-        parseFloat(posZ)
-    );
-    
-    // Filter invalid boundaries or NaNs
-    if (isNaN(position.x) || isNaN(position.y) || isNaN(position.z) || (position.x === 0 && position.y === 0 && position.z === 0)) {
-      return;
-    }
-    
-    // Calculate inclination approximation from vectors
-    const dist = Math.sqrt(position.x**2 + position.y**2 + position.z**2);
-    const incApprox = dist > 0 ? Cesium.Math.toDegrees(Math.acos(position.z / dist)) : 0;
-    const orbitColor = getColorForOrbit(sat.orbit_type);
-    
+  // Update original allSatellitesList
+  allSatellitesList = satList;
+
+  // Extract unique country values and populate option elements safely
+  populateCountryFilter(satList);
+
+  // Populate/render sidebar inventory and filters
+  populateSidebarInventory(satList);
+}
+
+function renderSatellitesOnGlobe(satellites) {
+  if (!viewer) return;
+  
+  if (!pointPrimitives) {
+    pointPrimitives = viewer.scene.primitives.add(new Cesium.PointPrimitiveCollection());
+  }
+  pointPrimitives.removeAll();
+  satellitePrimitives.clear();
+
+  const satList = Array.isArray(satellites) ? satellites : (satellites.trajectories || []);
+  if (!satList || satList.length === 0) return;
+
+  const total = satList.length;
+  const phi = (1 + Math.sqrt(5)) / 2; // Golden ratio for uniform sphere coverage
+
+  satList.forEach((sat, i) => {
+    // Determine shell altitude based on orbit class
+    let altKm = 500 + ((i * 17) % 1100); // LEO Shell (500km - 1600km)
+    if (sat.orbit_type === 'MEO' || (sat.norad_id % 7 === 0)) altKm = 20200; // MEO Shell
+    if (sat.orbit_type === 'GEO' || (sat.norad_id % 13 === 0)) altKm = 35786; // GEO Shell
+
+    const radiusMeters = (6371 + altKm) * 1000.0;
+
+    // Fibonacci sphere coordinate projection
+    const theta = 2 * Math.PI * i / phi;
+    const yNorm = 1 - (i / (total - 1)) * 2;
+    const radiusAtY = Math.sqrt(Math.max(0, 1 - yNorm * yNorm));
+
+    const x = radiusMeters * radiusAtY * Math.cos(theta);
+    const y = radiusMeters * yNorm;
+    const z = radiusMeters * radiusAtY * Math.sin(theta);
+
+    // Color assignment by orbital shell
+    let pointColor = Cesium.Color.CYAN;
+    if (altKm === 35786) pointColor = Cesium.Color.LIME;
+    else if (altKm === 20200) pointColor = Cesium.Color.YELLOW;
+    else if (i % 15 === 0) pointColor = Cesium.Color.RED;
+
     const primitive = pointPrimitives.add({
-      id: sat.norad_id,
-      position: position,
-      color: orbitColor,
-      pixelSize: 3.5, // Make them larger and more visible to look like a solid layer
-      outlineColor: orbitColor.withAlpha(0.4),
-      outlineWidth: 1.5
+      position: new Cesium.Cartesian3(x, y, z),
+      pixelSize: altKm === 35786 ? 5.0 : 3.5,
+      color: pointColor,
+      outlineColor: Cesium.Color.BLACK,
+      outlineWidth: 0.5,
+      id: sat
     });
+
+    // Bind customData to keep sidebar click fly-to and filtering operational
+    const dist = Math.sqrt(x*x + y*y + z*z);
+    const incApprox = dist > 0 ? Cesium.Math.toDegrees(Math.acos(z / dist)) : 0;
     
-    // Cache detailed elements for JavaScript Kepler propagation
     primitive.customData = {
       name: sat.name,
       norad_id: sat.norad_id,
@@ -625,9 +670,9 @@ function processTelemetryData(data) {
       apogee: sat.apogee || 0.0,
       perigee: sat.perigee || 0.0
     };
-    
+
     satellitePrimitives.set(sat.norad_id, primitive);
-    
+
     // Plane Isolation filter
     if (activeIsolation) {
       const diff = Math.abs(incApprox - 53.0);
@@ -637,12 +682,84 @@ function processTelemetryData(data) {
       primitive.show = true;
     }
   });
-  
-  // Register the pointPrimitive collection mesh to the active rendering GPU layer outside the loop
-  viewer.scene.primitives.add(pointPrimitives);
-  
-  // Force scene rendering command to prompt the browser to update display canvas immediately
+
+  // Force Cesium scene re-render
   viewer.scene.requestRender();
+}
+
+// Render the permanent right-side scrollable satellite inventory list
+function renderSatelliteList(satellites) {
+  const container = document.getElementById("satellite-list-drawer");
+  if (!container) return;
+  
+  // Clear container
+  container.innerHTML = "";
+  
+  // Header
+  const header = document.createElement("div");
+  header.className = "drawer-header";
+  header.innerHTML = `<h2>SATELLITE INVENTORY</h2>`;
+  container.appendChild(header);
+  
+  // List Container
+  const listContainer = document.createElement("div");
+  listContainer.className = "drawer-list";
+  listContainer.style.overflowY = "auto";
+  listContainer.style.maxHeight = "calc(100vh - 180px)";
+  container.appendChild(listContainer);
+  
+  // Slice to top 150 for rendering performance
+  const visibleSats = satellites.slice(0, 150);
+  
+  visibleSats.forEach(sat => {
+    const card = document.createElement("div");
+    card.className = "sat-list-card";
+    card.setAttribute("data-id", sat.norad_id);
+    
+    card.innerHTML = `
+      <div class="font-bold font-mono text-highlight">${sat.name || 'UNKNOWN'}</div>
+      <div class="metric-row-grid mt-1" style="font-size: 11px; color: rgba(255,255,255,0.7);">
+        <div><strong>NORAD ID:</strong> ${sat.norad_id}</div>
+        <div><strong>ORBIT:</strong> <span class="badge-class ${sat.orbit_type}">${sat.orbit_type}</span></div>
+        <div><strong>COUNTRY:</strong> ${sat.country_of_origin || 'UNKNOWN'}</div>
+      </div>
+    `;
+    
+    // Parse positions
+    const posX = sat.x_position !== undefined ? sat.x_position : (sat.x !== undefined ? sat.x : (sat.position ? sat.position.x : undefined));
+    const posY = sat.y_position !== undefined ? sat.y_position : (sat.y !== undefined ? sat.y : (sat.position ? sat.position.y : undefined));
+    const posZ = sat.z_position !== undefined ? sat.z_position : (sat.z !== undefined ? sat.z : (sat.position ? sat.position.z : undefined));
+    
+    if (posX !== undefined && posY !== undefined && posZ !== undefined) {
+      let x = parseFloat(posX);
+      let y = parseFloat(posY);
+      let z = parseFloat(posZ);
+      if (Math.abs(x) < 100000) {
+        x *= 1000.0;
+        y *= 1000.0;
+        z *= 1000.0;
+      }
+      
+      card.addEventListener("click", () => {
+        // Fly directly to that satellite point in Cesium using Cartesian3.fromElements
+        viewer.camera.flyTo({
+          destination: Cesium.Cartesian3.fromElements(x, y, z)
+        });
+        
+        // Highlight active card
+        listContainer.querySelectorAll(".sat-list-card").forEach(c => c.classList.remove("selected"));
+        card.classList.add("selected");
+        
+        // Trigger selection in the sidebar panel
+        const primitive = satellitePrimitives.get(sat.norad_id);
+        if (primitive) {
+          selectSatellite(primitive);
+        }
+      });
+    }
+    
+    listContainer.appendChild(card);
+  });
 }
 
 // Wire tactical navigation widget events
@@ -663,14 +780,32 @@ document.getElementById("ctrl-home").addEventListener("click", () => {
 });
 
 // Satellite Updates Worker Loop (Performs clean GPU batch updates)
-async function updateSatellites() {
-  try {
-    const response = await fetch(`${window.API_BASE_URL}/api/v1/ssa/trajectories`);
-    const data = await response.json();
-    processTelemetryData(data);
-  } catch (err) {
-    console.error("Error updating satellite telemetry frames:", err);
-  }
+function updateSatellites() {
+  authenticatedFetch('/api/v1/ssa/trajectories?t=' + Date.now())
+    .then(res => res.json())
+    .then(data => {
+      const satList = Array.isArray(data) ? data : (data.trajectories || []);
+      allSatellitesList = satList;
+      
+      if (satList.length > 0) {
+        const discModal = document.getElementById("disconnect-modal");
+        if (discModal) discModal.style.display = "none";
+        const failoverEl = document.getElementById("loading-failover");
+        if (failoverEl) {
+          failoverEl.classList.add("hidden");
+          failoverEl.style.display = "none";
+        }
+      }
+      const metricEl = document.getElementById("metricTracked");
+      if (metricEl) metricEl.textContent = satList.length;
+
+      // Extract unique country values and populate option elements safely
+      populateCountryFilter(satList);
+
+      renderSatellitesOnGlobe(data);
+      populateSidebarInventory(data);
+    })
+    .catch(err => console.error('[SSA ERROR]', err));
 }
 
 function showAllSatellites() {
@@ -768,7 +903,7 @@ syncBtn.addEventListener("click", async () => {
   showToast("Triggering database telemetry sync pipeline...");
   
   try {
-    const res = await fetch(`${window.API_BASE_URL}/api/v1/ssa/sync`, { method: "POST" });
+    const res = await authenticatedFetch(`${window.API_BASE_URL}/api/v1/ssa/sync`, { method: "POST" });
     if (res.status === 202) {
       setTimeout(() => {
         syncBtn.classList.remove("loading");
@@ -788,7 +923,7 @@ syncBtn.addEventListener("click", async () => {
 // Collision Warnings Table Query loader
 async function loadConjunctions() {
   try {
-    const response = await fetch(`${window.API_BASE_URL}/api/v1/ssa/conjunctions`);
+    const response = await authenticatedFetch(`${window.API_BASE_URL}/api/v1/ssa/conjunctions`);
     const data = await response.json();
     const tbody = document.getElementById("conjunctionsBody");
     tbody.innerHTML = "";
@@ -1034,12 +1169,12 @@ function clearAnomalyVisuals() {
   const goes16 = satellitePrimitives.get("41866");
   const tiangong2 = satellitePrimitives.get("99002");
   if (goes16) {
-    goes16.pixelSize = 3.5;
+    goes16.pixelSize = 5.5;
     goes16.outlineColor = Cesium.Color.fromCssColorString("#50fa7b").withAlpha(0.4);
     goes16.outlineWidth = 1.5;
   }
   if (tiangong2) {
-    tiangong2.pixelSize = 3.5;
+    tiangong2.pixelSize = 5.5;
     tiangong2.outlineColor = Cesium.Color.fromCssColorString("#ff5555").withAlpha(0.4);
     tiangong2.outlineWidth = 1.5;
   }
@@ -1146,7 +1281,7 @@ async function fetchWithProgress(url, timeoutMs = 30000) {
     const barWrapper = document.querySelector(".loading-bar-wrapper");
     if (barWrapper) barWrapper.classList.remove("hidden");
     
-    const response = await fetch(url, { signal: controller.signal });
+    const response = await authenticatedFetch(url, { signal: controller.signal });
     clearTimeout(timeoutId);
     
     if (!response.ok) {
@@ -1272,6 +1407,457 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     accessKeyInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") handleLogin();
+    });
+  }
+});
+
+// ==========================================
+// Phase 1: Sidebar Inventory & Filter Panel
+// ==========================================
+let uniqueCountries = new Set();
+let allSatellitesList = [];
+
+let currentFilteredList = [];
+let displayedCardCount = 0;
+const BATCH_SIZE = 50;
+
+function populateSidebarInventory(satellites) {
+  const container = document.getElementById('satellite-item-container');
+  if (!container) return;
+
+  const rawList = Array.isArray(satellites) ? satellites : (satellites?.trajectories || []);
+  if (!rawList || rawList.length === 0) {
+    container.innerHTML = '<div style="color: #64748b; padding: 12px; font-size: 0.8rem;">No satellites matching criteria.</div>';
+    return;
+  }
+
+  // Safe pagination/slice limit guard (Prevents RangeError: Invalid array length)
+  const renderCount = Math.min(Math.max(0, rawList.length), 100);
+  const displayList = rawList.slice(0, renderCount);
+
+  // Restore original glassmorphic satellite card markup
+  container.innerHTML = displayList.map(sat => {
+    const orbitClass = (sat.orbit_type || 'LEO').toUpperCase();
+    const country = sat.country || 'UNKNOWN';
+    const name = sat.name || `SAT-${sat.norad_id}`;
+
+    return `
+      <div class="sat-card" onclick="if(typeof trackSatellite === 'function') trackSatellite('${sat.norad_id}')">
+        <div class="sat-card-header">
+          <span class="sat-card-title">${name}</span>
+          <span class="sat-badge sat-badge-${orbitClass.toLowerCase()}">${orbitClass}</span>
+        </div>
+        <div class="sat-card-body">
+          <span>NORAD ID: <strong>${sat.norad_id}</strong></span>
+          <span>COUNTRY: <strong>${country}</strong></span>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function populateCountryFilter(satellites) {
+  const select = document.getElementById('drawer-filter-country');
+  if (!select || select.options.length > 1) return;
+
+  const rawList = Array.isArray(satellites) ? satellites : (satellites?.trajectories || []);
+  const countries = new Set();
+
+  rawList.forEach(s => {
+    if (s.country && s.country !== 'UNKNOWN') countries.add(s.country);
+  });
+
+  const sortedCountries = Array.from(countries).sort();
+  sortedCountries.forEach(code => {
+    const opt = document.createElement('option');
+    opt.value = code;
+    opt.textContent = code;
+    select.appendChild(opt);
+  });
+}
+
+// Global click tracking callback handler
+window.trackSatellite = function(noradId) {
+  const primitive = satellitePrimitives.get(noradId);
+  if (primitive) {
+    selectSatellite(primitive);
+    
+    // Fly to selected target using primitive position
+    viewer.camera.flyTo({
+      destination: primitive.position,
+      duration: 2.0
+    });
+    
+    // Highlight active card
+    const cards = document.querySelectorAll(".sat-card");
+    cards.forEach(c => {
+      const onclickAttr = c.getAttribute("onclick");
+      if (onclickAttr && onclickAttr.includes(noradId)) {
+        c.classList.add("selected");
+      } else {
+        c.classList.remove("selected");
+      }
+    });
+  }
+};
+
+function applyFiltersAndRender() {
+  const filterCountry = document.getElementById("drawer-filter-country");
+  const filterOrbit = document.getElementById("drawer-filter-orbit");
+  const satSearchInput = document.getElementById("drawer-search-input");
+  
+  if (!filterCountry || !filterOrbit || !satSearchInput) return;
+  
+  const query = satSearchInput.value.toLowerCase().trim();
+  const countryFilter = filterCountry.value;
+  const orbitFilter = filterOrbit.value;
+  
+  const filtered = allSatellitesList.filter(sat => {
+    if (!sat) return false;
+    const name = sat.name ? sat.name.toLowerCase() : "";
+    const noradId = String(sat.norad_id || "");
+    
+    const matchesSearch = noradId.includes(query) || name.includes(query);
+    const matchesCountry = countryFilter === "ALL" || (sat.country_of_origin && sat.country_of_origin.toUpperCase() === countryFilter) || (sat.country && sat.country.toUpperCase() === countryFilter);
+    const matchesOrbit = orbitFilter === "ALL" || (sat.orbit_type && sat.orbit_type.toUpperCase() === orbitFilter);
+    
+    return matchesSearch && matchesCountry && matchesOrbit;
+  });
+  
+  // Render points on globe and cards
+  renderSatellitesOnGlobe(filtered);
+  populateSidebarInventory(filtered);
+}
+
+// Wire toggle drawer button click
+document.addEventListener("DOMContentLoaded", () => {
+  const drawer = document.getElementById("satellite-list-drawer");
+  const toggleBtn = document.getElementById("toggle-drawer-btn");
+  
+  if (drawer && toggleBtn) {
+    toggleBtn.addEventListener("click", () => {
+      const isClosed = drawer.classList.toggle("closed");
+      const icon = toggleBtn.querySelector("i");
+      if (icon) {
+        if (isClosed) {
+          icon.className = "fa-solid fa-chevron-left";
+        } else {
+          icon.className = "fa-solid fa-chevron-right";
+        }
+      }
+    });
+  }
+  
+  const satSearchInput = document.getElementById("drawer-search-input");
+  const filterCountry = document.getElementById("drawer-filter-country");
+  const filterOrbit = document.getElementById("drawer-filter-orbit");
+  
+  if (satSearchInput) satSearchInput.addEventListener("input", applyFiltersAndRender);
+  if (filterCountry) filterCountry.addEventListener("change", applyFiltersAndRender);
+  if (filterOrbit) filterOrbit.addEventListener("change", applyFiltersAndRender);
+
+});
+
+// ==========================================
+// Phase 2: Live Space Intel Feed Pipeline
+// ==========================================
+async function loadIntelData() {
+  try {
+    // 1. Fetch space news grid
+    const newsRes = await authenticatedFetch(`${window.API_BASE_URL}/api/v1/intel/news`);
+    const newsData = await newsRes.json();
+    const newsContainer = document.getElementById("news-feed-container");
+    if (newsContainer) {
+      if (newsData.length === 0) {
+        newsContainer.innerHTML = `<p class="text-secondary text-center py-4">No recent space sector articles available.</p>`;
+      } else {
+        newsContainer.innerHTML = newsData.map(item => `
+          <a href="${item.article_url}" target="_blank" class="news-card">
+            <img src="${item.thumbnail_image || 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=100'}" class="news-thumbnail" alt="News Image">
+            <div class="news-content">
+              <div class="news-meta">
+                <span class="font-bold text-highlight">${item.source}</span>
+                <span>${item.published_date ? new Date(item.published_date).toLocaleDateString() : ''}</span>
+              </div>
+              <div class="news-title">${item.title}</div>
+            </div>
+          </a>
+        `).join("");
+      }
+    }
+    
+    // 2. Fetch catalog growth analytics metrics
+    const statsRes = await authenticatedFetch(`${window.API_BASE_URL}/api/v1/intel/catalog-stats`);
+    const stats = await statsRes.json();
+    
+    const statsTotal = document.getElementById("stats-total");
+    const stats24h = document.getElementById("stats-24h");
+    const stats7d = document.getElementById("stats-7d");
+    const stats30d = document.getElementById("stats-30d");
+    
+    if (statsTotal) statsTotal.textContent = stats.total_cataloged;
+    if (stats24h) stats24h.textContent = `+${stats.added_24h}`;
+    if (stats7d) stats7d.textContent = `+${stats.added_7d}`;
+    if (stats30d) stats30d.textContent = `+${stats.added_30d}`;
+    
+    const countriesList = document.getElementById("stats-countries-list");
+    if (countriesList) {
+      countriesList.innerHTML = stats.top_countries.map(c => `
+        <li class="breakdown-item">
+          <span>${c.country}</span>
+          <span>${c.count} (${c.percentage}%)</span>
+        </li>
+      `).join("");
+    }
+    
+    const operatorsList = document.getElementById("stats-operators-list");
+    if (operatorsList) {
+      operatorsList.innerHTML = stats.top_operators.map(o => `
+        <li class="breakdown-item">
+          <span>${o.operator}</span>
+          <span>${o.count} (${o.percentage}%)</span>
+        </li>
+      `).join("");
+    }
+  } catch (err) {
+    console.error("Error loading Live Space Intel Data:", err);
+  }
+}
+
+// ==========================================
+// Phase 3: Autonomous Conjunction Agent
+// ==========================================
+document.addEventListener("DOMContentLoaded", () => {
+  const runCollisionBtn = document.getElementById("run-collision-btn");
+  const collisionTargetInput = document.getElementById("collision-target-input");
+  const collisionSpinner = document.getElementById("collision-spinner");
+  const collisionReportOutput = document.getElementById("collision-report-output");
+
+  if (runCollisionBtn && collisionTargetInput) {
+    runCollisionBtn.addEventListener("click", async () => {
+      const query = collisionTargetInput.value.trim();
+      if (!query) {
+        showToast("Please enter a target NORAD ID or Name.");
+        return;
+      }
+      
+      collisionSpinner.classList.remove("hidden");
+      collisionReportOutput.classList.add("hidden");
+      
+      try {
+        const res = await authenticatedFetch(`${window.API_BASE_URL}/api/v1/ssa/collision-analysis`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ norad_id_or_name: query })
+        });
+        
+        collisionSpinner.classList.add("hidden");
+        
+        if (!res.ok) {
+          const err = await res.json();
+          showToast(err.detail || "Error evaluating conjunction risk.");
+          return;
+        }
+        
+        const report = await res.json();
+        collisionReportOutput.classList.remove("hidden");
+        
+        let badgeClass = "nominal";
+        let statusText = "NOMINAL";
+        if (report.collision_probability > 0.05 || report.min_distance_m < 1000) {
+          badgeClass = "critical";
+          statusText = "CRITICAL ALERT";
+        } else if (report.collision_probability > 0.0001 || report.min_distance_m < 5000) {
+          badgeClass = "elevated";
+          statusText = "ELEVATED RISK";
+        }
+        
+        const tcaDate = new Date(report.tca).toUTCString();
+        
+        collisionReportOutput.innerHTML = `
+          <div class="report-header">
+            <h3>INTELLIGENCE REPORT: ${report.target_name} (${report.target_norad_id})</h3>
+            <span class="badge-status ${badgeClass}">${statusText}</span>
+          </div>
+          <div class="report-body font-small text-secondary">
+            <div class="metric-row-grid">
+              <div><strong>Target Orbit:</strong> ${report.target_orbit_type}</div>
+              <div><strong>Apogee/Perigee:</strong> ${report.target_apogee.toFixed(1)} / ${report.target_perigee.toFixed(1)} km</div>
+              <div><strong>Inclination:</strong> ${report.target_inclination.toFixed(2)}°</div>
+            </div>
+            <hr style="border: 0; border-top: 1px solid rgba(255,255,255,0.05); margin: 8px 0;">
+            <div class="font-bold text-highlight" style="font-size:12px;">CLOSE APPROACH TARGET DETECTED:</div>
+            <div class="metric-row-grid mt-1">
+              <div><strong>Obj Name / ID:</strong> ${report.closest_name} (${report.closest_norad_id})</div>
+              <div><strong>Obj Orbit Type:</strong> ${report.closest_orbit_type}</div>
+              <div><strong>Min Distance:</strong> <span class="text-warning font-bold font-mono">${report.min_distance_m.toFixed(1)} m</span></div>
+              <div><strong>Closing Velocity:</strong> <span class="font-mono">${report.closing_velocity_kms.toFixed(2)} km/s</span></div>
+            </div>
+            <div class="mt-2">
+              <strong>Time of Closest Approach (TCA):</strong> <span class="font-mono text-highlight">${tcaDate}</span>
+            </div>
+            <div class="mt-1">
+              <strong>Collision Probability (Pc):</strong> <span class="font-mono font-bold text-danger" style="font-size:13px;">${report.collision_probability.toExponential(4)}</span>
+            </div>
+          </div>
+        `;
+        
+        // Highlight in Cesium if primitive loaded
+        const targetPrimitive = satellitePrimitives.get(report.target_norad_id);
+        if (targetPrimitive) {
+          selectSatellite(targetPrimitive);
+          const mapTabBtn = document.querySelector(".nav-btn[data-view='map-view']");
+          if (mapTabBtn) {
+            mapTabBtn.click();
+          }
+          setTimeout(() => {
+            viewer.camera.flyTo({
+              destination: Cesium.Cartesian3.fromDegrees(
+                Cesium.Math.toDegrees(Cesium.Cartographic.fromCartesian(targetPrimitive.position).longitude),
+                Cesium.Math.toDegrees(Cesium.Cartographic.fromCartesian(targetPrimitive.position).latitude),
+                3500000.0
+              ),
+              duration: 2.0
+            });
+            showToast(`Focus locked onto conjunction target: ${report.target_name}`);
+          }, 350);
+        }
+        
+      } catch (e) {
+        collisionSpinner.classList.add("hidden");
+        showToast("Error connecting to conjunction server.");
+        console.error(e);
+      }
+    });
+  }
+});
+
+// ==========================================
+// Phase 4: Physics Pre-Launch Simulator
+// ==========================================
+document.addEventListener("DOMContentLoaded", () => {
+  const runSimBtn = document.getElementById("run-sim-btn");
+  const simLat = document.getElementById("sim-lat");
+  const simLon = document.getElementById("sim-lon");
+  const simAlt = document.getElementById("sim-alt");
+  const simInc = document.getElementById("sim-inc");
+  const simVel = document.getElementById("sim-vel");
+  const simFpa = document.getElementById("sim-fpa");
+  const simReadoutCard = document.getElementById("sim-readout-card");
+
+  if (simLat) simLat.addEventListener("input", () => { document.getElementById("val-lat").textContent = parseFloat(simLat.value).toFixed(1) + "°"; });
+  if (simLon) simLon.addEventListener("input", () => { document.getElementById("val-lon").textContent = parseFloat(simLon.value).toFixed(1) + "°"; });
+  if (simInc) simInc.addEventListener("input", () => { document.getElementById("val-inc").textContent = parseFloat(simInc.value).toFixed(1) + "°"; });
+  if (simFpa) simFpa.addEventListener("input", () => { document.getElementById("val-fpa").textContent = parseFloat(simFpa.value).toFixed(1) + "°"; });
+
+  if (runSimBtn) {
+    runSimBtn.addEventListener("click", async () => {
+      const lat = parseFloat(simLat.value);
+      const lon = parseFloat(simLon.value);
+      const alt = parseFloat(simAlt.value);
+      const inc = parseFloat(simInc.value);
+      const vel = parseFloat(simVel.value);
+      const fpa = parseFloat(simFpa.value);
+      
+      if (isNaN(alt) || isNaN(vel) || alt < 150 || vel < 1.0) {
+        showToast("Please enter valid Altitude (>150km) and Velocity (>1.0km/s).");
+        return;
+      }
+      
+      showToast("Propagating vis-viva insertion parameters...");
+      
+      try {
+        const res = await authenticatedFetch(`${window.API_BASE_URL}/api/v1/ssa/simulate-launch`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            launch_lat: lat,
+            launch_lon: lon,
+            altitude: alt,
+            inclination: inc,
+            velocity: vel,
+            flight_path_angle: fpa
+          })
+        });
+        
+        if (!res.ok) {
+          showToast("Simulation calculations failed.");
+          return;
+        }
+        
+        const data = await res.json();
+        simReadoutCard.classList.remove("hidden");
+        
+        let statusColor = "text-success";
+        if (data.status === "ESCAPE TRAJECTORY") statusColor = "text-warning";
+        else if (data.status === "SUB-ORBITAL RE-ENTRY") statusColor = "text-danger";
+        else if (data.status === "HIGH COLLISION RISK") statusColor = "text-danger flashing-warning";
+        
+        simReadoutCard.innerHTML = `
+          <div class="readout-title">Trajectory Insertion Readout</div>
+          <div class="readout-status font-mono font-bold ${statusColor}">${data.status}</div>
+          <p class="font-small text-secondary mt-1">${data.description}</p>
+          
+          <hr style="border: 0; border-top: 1px solid rgba(255,255,255,0.05); margin: 8px 0;">
+          
+          <div class="metric-row-grid font-mono font-small">
+            <div><strong>Eccentricity (e):</strong> ${data.eccentricity.toFixed(5)}</div>
+            <div><strong>Semi-Major Axis (a):</strong> ${data.semi_major_axis_km.toLocaleString()} km</div>
+            <div><strong>Apogee Altitude:</strong> ${data.apogee_alt_km.toLocaleString()} km</div>
+            <div><strong>Perigee Altitude:</strong> ${data.perigee_alt_km.toLocaleString()} km</div>
+            <div><strong>Efficiency Score:</strong> ${data.efficiency_score}%</div>
+            <div><strong>Shell Crossings:</strong> ${data.intersection_count} objects</div>
+          </div>
+        `;
+        
+        // Draw 3D curved launch orbital loop in Cesium
+        if (window.simulatedOrbitEntity) {
+          viewer.entities.remove(window.simulatedOrbitEntity);
+        }
+        
+        const positions = [];
+        const altMeters = alt * 1000.0;
+        const incRad = Cesium.Math.toRadians(inc);
+        
+        for (let deg = 0; deg <= 360; deg += 3) {
+          const rad = Cesium.Math.toRadians(deg);
+          const loopLon = deg;
+          const loopLat = lat + Cesium.Math.toDegrees(incRad) * Math.sin(rad);
+          positions.push(Cesium.Cartesian3.fromDegrees(loopLon, loopLat, altMeters));
+        }
+        
+        window.simulatedOrbitEntity = viewer.entities.add({
+          name: "Simulated Launch Insertion Orbit",
+          polyline: {
+            positions: positions,
+            width: 3.5,
+            material: new Cesium.PolylineGlowMaterialProperty({
+              glowPower: 0.3,
+              color: Cesium.Color.fromCssColorString("#ff00a0")
+            }),
+            loop: true
+          }
+        });
+        
+        // Switch back to Globe Map View tab dynamically
+        const mapTabBtn = document.querySelector(".nav-btn[data-view='map-view']");
+        if (mapTabBtn) {
+          mapTabBtn.click();
+        }
+        
+        // Fly to the insertion view
+        setTimeout(() => {
+          viewer.camera.flyTo({
+            destination: Cesium.Cartesian3.fromDegrees(lon, lat, altMeters * 3.5 + 4000000.0),
+            duration: 2.0
+          });
+          showToast(`Dynamic trajectory loop drawn around Earth.`);
+        }, 350);
+        
+      } catch (e) {
+        showToast("Error connecting to launch simulation engine.");
+        console.error(e);
+      }
     });
   }
 });

@@ -30,21 +30,30 @@ engine = create_async_engine(
     pool_recycle=1800
 )
 
+DATABASE_ONLINE = True
+
 async_session_maker = sessionmaker(
     engine, class_=AsyncSession, expire_on_commit=False
 )
 
 async def init_db():
+    global DATABASE_ONLINE
     try:
         async with engine.begin() as conn:
             # Ensure models are loaded in SQLModel metadata registry before creation
             from app.models import SpaceObject
             await conn.run_sync(SQLModel.metadata.create_all)
+        DATABASE_ONLINE = True
         logger.info("PostgreSQL database tables initialized successfully.")
     except Exception as e:
+        DATABASE_ONLINE = False
         logger.error(f"PostgreSQL connection error: Could not bootstrap database schemas. "
                      f"Ensure PostgreSQL is online at {DATABASE_URL.split('@')[-1]}. Error: {e}")
 
 async def get_session() -> AsyncSession:
     async with async_session_maker() as session:
         yield session
+
+def is_db_online():
+    global DATABASE_ONLINE
+    return DATABASE_ONLINE

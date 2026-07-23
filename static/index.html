@@ -174,6 +174,27 @@
                 <!-- Results injected dynamically via JS -->
               </div>
             </div>
+            
+            <!-- Dynamic Sidebar Inventory & Filter Panel -->
+            <!-- Dynamic Sidebar Inventory Panel -->
+            <div id="satellite-list-drawer">
+              <div class="drawer-header">
+                <h3 style="color: #00f0ff; margin: 0 0 8px 0; font-size: 0.95rem; font-weight: 700;">SATELLITE INVENTORY</h3>
+                <input type="text" id="drawer-search-input" placeholder="Search name or NORAD ID...">
+                <div class="drawer-filter-row">
+                  <select id="drawer-filter-country">
+                    <option value="ALL">All Countries</option>
+                  </select>
+                  <select id="drawer-filter-orbit">
+                    <option value="ALL">All Orbits</option>
+                    <option value="LEO">LEO</option>
+                    <option value="MEO">MEO</option>
+                    <option value="GEO">GEO</option>
+                  </select>
+                </div>
+              </div>
+              <div id="satellite-item-container"></div>
+            </div>
 
             <!-- Tactical Overlay / Selected Satellite Info Box -->
             <div id="satelliteInfoPanel" class="tactical-overlay hidden">
@@ -270,6 +291,38 @@
 
         <!-- View 2: Global Intel Feed -->
         <section id="intel-view" class="view-panel">
+          <!-- Catalog Intake Analytics Cards -->
+          <div class="intel-stats-grid mb-4">
+            <div class="metric-card glass-panel">
+              <div class="metric-icon"><i class="fa-solid fa-database text-highlight"></i></div>
+              <div class="metric-details">
+                <span class="metric-title">TOTAL CATALOGED</span>
+                <span id="stats-total" class="metric-number font-mono">0</span>
+              </div>
+            </div>
+            <div class="metric-card glass-panel">
+              <div class="metric-icon"><i class="fa-solid fa-gauge-high text-success"></i></div>
+              <div class="metric-details">
+                <span class="metric-title">ADDED (24 HOURS)</span>
+                <span id="stats-24h" class="metric-number font-mono text-success">+0</span>
+              </div>
+            </div>
+            <div class="metric-card glass-panel">
+              <div class="metric-icon"><i class="fa-solid fa-chart-line text-warning"></i></div>
+              <div class="metric-details">
+                <span class="metric-title">ADDED (7 DAYS)</span>
+                <span id="stats-7d" class="metric-number font-mono text-warning">+0</span>
+              </div>
+            </div>
+            <div class="metric-card glass-panel">
+              <div class="metric-icon"><i class="fa-solid fa-clock-rotate-left text-danger"></i></div>
+              <div class="metric-details">
+                <span class="metric-title">ADDED (30 DAYS)</span>
+                <span id="stats-30d" class="metric-number font-mono text-danger">+0</span>
+              </div>
+            </div>
+          </div>
+
           <div class="intel-terminal-grid">
             
             <!-- Panel A: Global Rocket Launch Windows -->
@@ -311,52 +364,44 @@
               </div>
             </div>
 
-            <!-- Panel B: New Object Identification & Asset Matrix -->
+            <!-- Panel B: Live Space News Feed -->
             <div class="terminal-card glass-panel">
               <div class="terminal-card-header">
-                <i class="fa-solid fa-satellite text-highlight"></i>
-                <h2>NEW OBJECT IDENTIFICATION</h2>
+                <i class="fa-solid fa-newspaper text-highlight"></i>
+                <h2>LIVE SPACE NEWS FEED</h2>
               </div>
               <div class="terminal-card-body">
-                <div class="intel-news-item border-highlight">
-                  <div class="intel-news-meta">
-                    <span class="text-highlight font-mono font-bold">NORAD ID: 58712</span>
-                    <span class="badge bg-success-opaque text-highlight">NEW</span>
-                  </div>
-                  <h3>USA-342 (CLASSIFIED)</h3>
-                  <div class="metric-row-grid">
-                    <div><strong>CLASS:</strong> GEO Tracking</div>
-                    <div><strong>SOURCE:</strong> ISON priority scrapers</div>
-                    <div><strong>INCLINATION:</strong> 0.05° (Equatorial)</div>
-                    <div><strong>STATUS:</strong> Active Telemetry</div>
-                  </div>
-                  <p class="mt-2 text-secondary">Operational payload profile active. Detected sudden plane change maneuver shortly after launch. High anomaly rating assigned.</p>
-                  <button class="btn-primary-small mt-2 track-asset-btn" data-id="99001">
-                    <i class="fa-solid fa-crosshairs"></i> PIN CAMERA TO ASSET
-                  </button>
-                </div>
-
-                <div class="intel-news-item mt-3">
-                  <div class="intel-news-meta">
-                    <span class="text-secondary font-mono">NORAD ID: 25544</span>
-                    <span class="badge bg-success-opaque text-success">VERIFIED</span>
-                  </div>
-                  <h3>ISS (ZARYA)</h3>
-                  <div class="metric-row-grid">
-                    <div><strong>CLASS:</strong> Space Station</div>
-                    <div><strong>SOURCE:</strong> CelesTrak active feeds</div>
-                    <div><strong>INCLINATION:</strong> 51.64° (LEO)</div>
-                    <div><strong>STATUS:</strong> Constant telemetry</div>
-                  </div>
-                  <p class="mt-2 text-secondary">Standard spatial coordinate feeds verified. Trajectory matches 15.498 mean motion models.</p>
-                  <button class="btn-primary-small mt-2 track-asset-btn" data-id="25544">
-                    <i class="fa-solid fa-crosshairs"></i> PIN CAMERA TO ASSET
-                  </button>
+                <div id="news-feed-container" class="news-feed-grid">
+                  <p class="text-secondary">Scraping latest space sector news articles...</p>
                 </div>
               </div>
             </div>
 
-            <!-- Panel C: Re-Entry & Space Debris Impact Alerts -->
+            <!-- Panel C: Catalog Growth Share Breakdown -->
+            <div class="terminal-card glass-panel">
+              <div class="terminal-card-header">
+                <i class="fa-solid fa-chart-pie text-highlight"></i>
+                <h2>CATALOG INTAKE SHARE</h2>
+              </div>
+              <div class="terminal-card-body">
+                <div class="stats-breakdown-row">
+                  <div class="breakdown-col">
+                    <h3>Top Countries</h3>
+                    <ul id="stats-countries-list" class="breakdown-list">
+                      <li class="text-secondary">Awaiting telemetry statistics...</li>
+                    </ul>
+                  </div>
+                  <div class="breakdown-col">
+                    <h3>Top Operators</h3>
+                    <ul id="stats-operators-list" class="breakdown-list">
+                      <li class="text-secondary">Awaiting telemetry statistics...</li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Panel D: Re-Entry & Space Debris Impact Alerts -->
             <div class="terminal-card glass-panel">
               <div class="terminal-card-header">
                 <i class="fa-solid fa-triangle-exclamation text-danger"></i>
@@ -388,31 +433,63 @@
 
         <!-- View 2: Collision & Conjunction Alerts -->
         <section id="collision-view" class="view-panel">
-          <div class="panel-card">
-            <div class="card-header">
-              <h2>Active Orbital Crossing & Conjunction Alarms</h2>
-              <p class="text-secondary">Proximity alerts mapped within orbital intersection windows in the next 24 hours. Rows flash when safety margins drop below 5 kilometers.</p>
+          <div class="grid-2col">
+            <!-- Active Orbital Crossings Card -->
+            <div class="panel-card">
+              <div class="card-header">
+                <h2>Active Orbital Crossing & Conjunction Alarms</h2>
+                <p class="text-secondary">Proximity alerts mapped within orbital intersection windows in the next 24 hours. Rows flash when safety margins drop below 5 kilometers.</p>
+              </div>
+              <div class="table-container">
+                <table id="conjunctionsTable">
+                  <thead>
+                    <tr>
+                      <th>STATUS</th>
+                      <th>TARGET 1</th>
+                      <th>TARGET 2</th>
+                      <th>COLLISION PROBABILITY</th>
+                      <th>MISS DISTANCE</th>
+                      <th>CLOSING VELOCITY</th>
+                      <th>EXPECTED INTERSECTION (UTC)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="conjunctionsBody">
+                    <!-- JS Injection -->
+                    <tr>
+                      <td colspan="7" class="text-center py-4">Querying database for orbital junctions...</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
-            <div class="table-container">
-              <table id="conjunctionsTable">
-                <thead>
-                  <tr>
-                    <th>STATUS</th>
-                    <th>TARGET 1</th>
-                    <th>TARGET 2</th>
-                    <th>COLLISION PROBABILITY</th>
-                    <th>MISS DISTANCE</th>
-                    <th>CLOSING VELOCITY</th>
-                    <th>EXPECTED INTERSECTION (UTC)</th>
-                  </tr>
-                </thead>
-                <tbody id="conjunctionsBody">
-                  <!-- JS Injection -->
-                  <tr>
-                    <td colspan="7" class="text-center py-4">Querying database for orbital junctions...</td>
-                  </tr>
-                </tbody>
-              </table>
+
+            <!-- Autonomous Collision Assessment Agent Card -->
+            <div id="collision-agent-view" class="panel-card">
+              <div class="card-header">
+                <h2>Autonomous Conjunction & Collision Assessment Agent</h2>
+                <p class="text-secondary font-small">Compute relative closing velocity and spatial separation probability forecast sweeps over a rolling 72-hour window.</p>
+              </div>
+              
+              <div class="agent-input-form mt-3">
+                <div class="input-group">
+                  <label for="collision-target-input">Target Satellite</label>
+                  <div class="input-with-btn">
+                    <input type="text" id="collision-target-input" placeholder="Enter NORAD ID or Name (e.g. 25544)" autocomplete="off">
+                    <button id="run-collision-btn" class="btn-primary-small">RUN ASSESSMENT</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Loading State Spinner -->
+              <div id="collision-spinner" class="spinner-overlay hidden">
+                <i class="fa-solid fa-circle-notch fa-spin text-highlight"></i>
+                <span>Executing 72h SGP4 orbital crossing sweep...</span>
+              </div>
+
+              <!-- Intelligence Report Readout -->
+              <div id="collision-report-output" class="report-container mt-3 hidden">
+                <!-- Injected dynamically by app.js -->
+              </div>
             </div>
           </div>
         </section>
@@ -533,6 +610,51 @@
                   </button>
                 </div>
               </div>
+
+              <!-- Physics-Based Pre-Launch Insertion Simulator -->
+              <div class="panel-card">
+                <div class="card-header">
+                  <h2>Physics-Based Pre-Launch Insertion Simulator</h2>
+                  <p class="text-secondary font-small">Enter target insertion variables to evaluate orbital stability, apogee/perigee, and catalog intersection warnings.</p>
+                </div>
+                <form id="launch-sim-form" class="sim-form mt-3">
+                  <div class="sim-form-grid">
+                    <div class="form-group mb-2">
+                      <label for="sim-lat">Launch Latitude: <span id="val-lat" class="val-display font-mono">28.5°</span></label>
+                      <input type="range" id="sim-lat" min="-90" max="90" value="28.5" step="0.5">
+                    </div>
+                    <div class="form-group mb-2">
+                      <label for="sim-lon">Launch Longitude: <span id="val-lon" class="val-display font-mono">-80.5°</span></label>
+                      <input type="range" id="sim-lon" min="-180" max="180" value="-80.5" step="0.5">
+                    </div>
+                    <div class="form-group mb-2">
+                      <label for="sim-alt">Target Altitude (km)</label>
+                      <input type="number" id="sim-alt" min="150" max="40000" value="450" class="input-styled font-mono">
+                    </div>
+                    <div class="form-group mb-2">
+                      <label for="sim-inc">Inclination Angle: <span id="val-inc" class="val-display font-mono">53.0°</span></label>
+                      <input type="range" id="sim-inc" min="0" max="180" value="53.0" step="0.5">
+                    </div>
+                    <div class="form-group mb-2">
+                      <label for="sim-vel">Velocity (km/s)</label>
+                      <input type="number" id="sim-vel" min="1.0" max="15.0" value="7.67" step="0.01" class="input-styled font-mono">
+                    </div>
+                    <div class="form-group mb-2">
+                      <label for="sim-fpa">Flight Path Angle: <span id="val-fpa" class="val-display font-mono">0.0°</span></label>
+                      <input type="range" id="sim-fpa" min="-30" max="30" value="0.0" step="0.5">
+                    </div>
+                  </div>
+                  <button type="button" id="run-sim-btn" class="btn-primary-small w-100 mt-2">
+                    <i class="fa-solid fa-play"></i> RUN PRE-LAUNCH SIMULATION
+                  </button>
+                </form>
+
+                <!-- Simulation Diagnostic Readout Card -->
+                <div id="sim-readout-card" class="readout-card mt-3 hidden">
+                  <!-- Dynamically populated by JS -->
+                </div>
+              </div>
+
             </div>
           </div>
         </section>
